@@ -20,6 +20,7 @@ function authHeaders() {
     case "authorization": return { Authorization: "Bearer " + KEY };
     case "authorization-raw": return { Authorization: KEY };
     case "apikey": return { apikey: KEY };
+    case "no-prefix": return { "x-api-key": KEY.replace(/^ck_/, "") };
     default: return { "x-api-key": KEY };
   }
 }
@@ -61,8 +62,11 @@ module.exports = async (req, res) => {
     source: rawEnv ? "env" : "fallback",
     style: STYLE,
     length: KEY.length,
+    expectedLength: 27,
     head: KEY.slice(0, 6),
     tail: KEY.slice(-4),
+    headOk: KEY.slice(0, 6) === "ck_052",
+    tailOk: KEY.slice(-4) === "c02",
     quoted: /^["']/.test(rawEnv.trim()),
     spaces: /\s/.test(rawEnv.trim())
   };
@@ -76,7 +80,10 @@ module.exports = async (req, res) => {
       { id: "Authorization brut", h: { Authorization: KEY } },
       { id: "apikey", h: { apikey: KEY } },
       { id: "x-api-key + UA/Origin", h: { "x-api-key": KEY, "User-Agent": "Mozilla/5.0 (compatible; KaiSearcher/1.0)", Origin: "https://catsint.fun", Referer: "https://catsint.fun/" } },
-      { id: "query ?key=", h: {}, q: "?key=" + encodeURIComponent(KEY) }
+      { id: "x-api-key sans préfixe ck_", h: { "x-api-key": KEY.replace(/^ck_/, "") } },
+      { id: "x-api-key + ?key=", h: { "x-api-key": KEY }, q: "?key=" + encodeURIComponent(KEY) },
+      { id: "query ?key=", h: {}, q: "?key=" + encodeURIComponent(KEY) },
+      { id: "query ?api_key=", h: {}, q: "?api_key=" + encodeURIComponent(KEY) }
     ];
 
     const results = [];
@@ -91,10 +98,21 @@ module.exports = async (req, res) => {
     }
 
     const win = results.find(x => x.status >= 200 && x.status < 300);
+    const rejected = results.filter(x => /invalid api key/i.test(x.body)).length;
+    const missing = results.filter(x => /missing x-api-key/i.test(x.body)).length;
+
     let verdict;
-    if (win) verdict = "Schéma accepté : « " + win.id + " » → règle KAI_AUTH_STYLE en conséquence.";
-    else if (results.some(x => x.status !== 401 && x.status !== 403 && x.status !== 0)) verdict = "Aucun 2xx, mais certaines variantes ne renvoient plus 401 : regarde les statuts.";
-    else verdict = "Toutes les variantes refusées (401/403) : la clé elle-même n'est plus valide, il faut en générer une nouvelle.";
+    if (win) {
+      verdict = "Schéma accepté : « " + win.id + " » → règle KAI_AUTH_STYLE sur la valeur correspondante.";
+    } else if (!fingerprint.headOk || !fingerprint.tailOk || fingerprint.length !== 27) {
+      verdict = "La clé reçue ne correspond pas à la clé attendue (27 car., ck_052…c02) : variable d'environnement corrompue, à ressaisir.";
+    } else if (rejected === results.length) {
+      verdict = "La clé est bien transmise mais refusée partout : elle est révoquée ou expirée côté serveur. Génère une nouvelle clé.";
+    } else if (missing === results.length) {
+      verdict = "L'API ne voit aucune clé : le nom d'en-tête est refusé. Essaie les schémas Authorization.";
+    } else {
+      verdict = "Réponses hétérogènes, regarde les statuts un par un.";
+    }
 
     return send(res, 200, { fingerprint, results, verdict });
   }
