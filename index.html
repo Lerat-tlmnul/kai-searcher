@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kai-Searcher</title>
+<meta name="description" content="Kai-Searcher — moteur de recherche interne, multi-champs." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#000; --paper:#fff;
+    --dim:rgba(255,255,255,.52);
+    --faint:rgba(255,255,255,.3);
+    --hair:rgba(255,255,255,.15);
+    --hair-2:rgba(255,255,255,.32);
+    --fill:rgba(255,255,255,.045);
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--ink)}
+  body{
+    color:var(--paper);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+    min-height:100vh;-webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  ::selection{background:#fff;color:#000}
+  a{color:inherit}
+
+  .grain{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;
+    background:radial-gradient(120% 70% at 50% -10%,rgba(255,255,255,.09),transparent 60%)}
+  .scan{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.28;
+    background:repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 4px)}
+
+  /* ---------- entête ---------- */
+  header{position:sticky;top:0;z-index:60;background:rgba(0,0,0,.86);
+    backdrop-filter:blur(14px);border-bottom:1px solid var(--hair)}
+  .bar{max-width:1200px;margin:0 auto;padding:14px 24px;display:flex;align-items:center;gap:16px}
+  .mark{display:flex;align-items:center;gap:11px;text-decoration:none}
+  .glyph{width:34px;height:34px;flex:none;display:grid;place-items:center;border:1px solid #fff;
+    font-family:var(--mono);font-weight:700;font-size:15px;letter-spacing:-.04em}
+  .mark b{font-size:14px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  .mark em{display:block;font-style:normal;font-family:var(--mono);font-size:9px;
+    letter-spacing:.3em;color:var(--faint);text-transform:uppercase;margin-top:2px}
+  .spacer{flex:1}
+  .status{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;
+    letter-spacing:.16em;text-transform:uppercase;color:var(--dim);border:1px solid var(--hair);
+    padding:7px 11px;white-space:nowrap}
+  .dot{width:6px;height:6px;background:var(--faint);flex:none}
+  .dot.on{background:#fff;animation:blink 1.6s steps(2,end) infinite}
+  .dot.off{background:#fff;opacity:.35}
+  @keyframes blink{50%{opacity:.15}}
+  .lnk{border:1px solid var(--hair);background:transparent;color:var(--paper);
+    font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    padding:8px 12px;cursor:pointer;transition:.16s}
+  .lnk:hover{background:#fff;color:#000;border-color:#fff}
+
+  /* ---------- structure ---------- */
+  main{max-width:1200px;margin:0 auto;padding:0 24px 100px}
+  .hero{padding:64px 0 34px;border-bottom:1px solid var(--hair)}
+  .kicker{font-family:var(--mono);font-size:10px;letter-spacing:.34em;text-transform:uppercase;color:var(--faint)}
+  h1{margin:20px 0 0;font-size:clamp(38px,8.4vw,92px);line-height:.92;letter-spacing:-.045em;
+    font-weight:900;text-transform:uppercase}
+  h1 i{font-style:normal;display:block;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.42)}
+  .lede{margin:26px 0 0;max-width:56ch;font-size:14px;line-height:1.75;color:var(--dim);font-weight:300}
+
+  .head{display:flex;align-items:baseline;gap:14px;padding:26px 0 12px;border-bottom:1px solid var(--hair)}
+  .head h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.3em;text-transform:uppercase;font-weight:500}
+  .head .n{font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.16em}
+  .head .r{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.1em}
+
+  /* ---------- formulaire ---------- */
+  .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(214px,1fr));
+    border-left:1px solid var(--hair);border-top:1px solid var(--hair)}
+  .cell{border-right:1px solid var(--hair);border-bottom:1px solid var(--hair);padding:13px 14px 14px;
+    transition:background .16s;position:relative}
+  .cell:hover{background:var(--fill)}
+  .cell:focus-within{background:rgba(255,255,255,.09)}
+  .cell .idx{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--faint);display:block}
+  .cell label{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;
+    text-transform:uppercase;color:var(--dim);margin:7px 0 9px}
+  .cell input{width:100%;background:transparent;border:0;outline:0;color:#fff;
+    font-family:var(--mono);font-size:13px;padding:0}
+  .cell input::placeholder{color:rgba(255,255,255,.24)}
+  .cell.filled{background:rgba(255,255,255,.055)}
+  .cell.filled .idx{color:#fff}
+
+  .acts{display:flex;gap:10px;flex-wrap:wrap;padding:20px 0 0}
+  .btn{border:1px solid #fff;background:#fff;color:#000;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.22em;text-transform:uppercase;font-weight:700;padding:13px 22px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:9px;transition:.16s}
+  .btn:hover{background:transparent;color:#fff}
+  .btn:disabled{opacity:.45;cursor:progress}
+  .btn.ghost{background:transparent;color:#fff;border-color:var(--hair-2);font-weight:500}
+  .btn.ghost:hover{background:#fff;color:#000;border-color:#fff}
+  .btn svg{width:13px;height:13px}
+
+  .cfg{margin-top:18px;border-top:1px solid var(--hair);padding-top:14px}
+  .cfg summary{list-style:none;cursor:pointer;font-family:var(--mono);font-size:10px;
+    letter-spacing:.2em;text-transform:uppercase;color:var(--faint);display:inline-flex;gap:8px;align-items:center}
+  .cfg summary::-webkit-details-marker{display:none}
+  .cfg summary:hover{color:#fff}
+  .cfg summary::before{content:"+";font-size:12px}
+  .cfg[open] summary::before{content:"–"}
+  .cfg-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0;
+    border-left:1px solid var(--hair);border-top:1px solid var(--hair);margin-top:14px}
+  .note{font-family:var(--mono);font-size:10.5px;color:var(--faint);line-height:1.75;margin:12px 0 0}
+
+  /* ---------- résultats ---------- */
+  .rhead{display:flex;align-items:center;gap:12px;margin:44px 0 14px;border-bottom:1px solid var(--hair);padding-bottom:11px}
+  .rhead h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.3em;text-transform:uppercase;font-weight:500}
+  .rhead .m{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .rhead .t{margin-left:auto;display:flex;gap:8px}
+
+  .list{display:grid;gap:0;border-left:1px solid var(--hair);border-top:1px solid var(--hair)}
+  .rec{border-right:1px solid var(--hair);border-bottom:1px solid var(--hair);padding:20px;
+    animation:in .4s cubic-bezier(.2,.8,.2,1) both}
+  @keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .rec-top{display:flex;align-items:center;gap:13px;margin-bottom:16px}
+  .num{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--faint);
+    border:1px solid var(--hair);padding:5px 8px;flex:none}
+  .rec-top h3{margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em;text-transform:uppercase}
+  .rec-top .s{margin:3px 0 0;font-family:var(--mono);font-size:10.5px;color:var(--faint);letter-spacing:.06em}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;
+    background:var(--hair);margin:0;border:1px solid var(--hair)}
+  .kv>div{background:#000;padding:9px 11px;min-width:0;position:relative}
+  .kv dt{font-family:var(--mono);font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;
+    color:var(--faint);margin-bottom:4px}
+  .kv dd{margin:0;font-family:var(--mono);font-size:12.5px;color:#fff;word-break:break-word;
+    display:flex;align-items:center;gap:8px}
+  .kv dd a{color:#fff;text-decoration:none;border-bottom:1px solid var(--hair-2)}
+  .kv dd a:hover{border-bottom-color:#fff}
+  .cp{margin-left:auto;flex:none;width:20px;height:20px;border:1px solid var(--hair);background:transparent;
+    color:var(--faint);cursor:pointer;display:grid;place-items:center;opacity:0;transition:.16s}
+  .kv>div:hover .cp{opacity:1}
+  .cp:hover{background:#fff;color:#000;border-color:#fff}
+  .cp svg{width:10px;height:10px}
+  .rec details{margin-top:12px}
+  .rec summary{list-style:none;cursor:pointer;font-family:var(--mono);font-size:10px;
+    letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+  .rec summary::-webkit-details-marker{display:none}
+  .rec summary:hover{color:#fff}
+  .rec pre{margin:10px 0 0;border:1px solid var(--hair);padding:13px;font-family:var(--mono);
+    font-size:11px;color:var(--dim);overflow:auto;max-height:300px;line-height:1.6;background:rgba(255,255,255,.03)}
+
+  .state{border:1px dashed var(--hair-2);padding:52px 24px;text-align:center;color:var(--faint);
+    font-family:var(--mono);font-size:11.5px;line-height:1.9;letter-spacing:.04em}
+  .state b{display:block;color:#fff;font-size:12px;letter-spacing:.22em;text-transform:uppercase;margin-bottom:9px}
+  .state code{color:var(--dim)}
+  .sk{height:92px;border-bottom:1px solid var(--hair);border-right:1px solid var(--hair);
+    background:linear-gradient(100deg,rgba(255,255,255,.02) 30%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.02) 70%);
+    background-size:220% 100%;animation:sh 1.2s linear infinite}
+  @keyframes sh{from{background-position:120% 0}to{background-position:-20% 0}}
+  .log{margin-top:16px;border:1px solid var(--hair);padding:13px;font-family:var(--mono);font-size:10.5px;
+    color:var(--faint);max-height:180px;overflow:auto;white-space:pre-wrap;line-height:1.85;
+    background:rgba(255,255,255,.025)}
+  .log b{color:#fff;font-weight:500}
+  .log .ko{color:rgba(255,255,255,.42)}
+  .log .ok{color:#fff}
+
+  footer{border-top:1px solid var(--hair)}
+  .foot{max-width:1200px;margin:0 auto;padding:22px 24px;display:flex;gap:14px;flex-wrap:wrap;
+    justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:.2em;
+    text-transform:uppercase;color:var(--faint)}
+
+  /* ---------- gate ---------- */
+  .gate{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:22px;
+    background:rgba(0,0,0,.94);backdrop-filter:blur(8px);overflow:auto}
+  .gate[hidden]{display:none}
+  .gate-in{width:100%;max-width:600px;border:1px solid #fff;background:#000;padding:30px;
+    animation:in .45s cubic-bezier(.2,.8,.2,1) both}
+  .gate-in .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.34em;text-transform:uppercase;color:var(--faint)}
+  .gate-in h2{margin:14px 0 0;font-size:30px;line-height:1;letter-spacing:-.03em;text-transform:uppercase;font-weight:900}
+  .gate-in>p{color:var(--dim);font-size:13px;line-height:1.7;margin:14px 0 0}
+  .rules{list-style:none;margin:20px 0;padding:0;border-top:1px solid var(--hair)}
+  .rules li{display:flex;gap:13px;padding:12px 0;border-bottom:1px solid var(--hair);
+    font-size:12.5px;line-height:1.6;color:var(--dim)}
+  .rules li b{color:#fff;font-weight:600}
+  .rules .n{font-family:var(--mono);font-size:9.5px;color:var(--faint);letter-spacing:.14em;flex:none;padding-top:3px}
+  .chk{display:flex;gap:11px;align-items:flex-start;cursor:pointer;font-size:12.5px;line-height:1.6;
+    border:1px solid var(--hair-2);padding:13px;color:var(--dim)}
+  .chk:hover{border-color:#fff}
+  .chk input{appearance:none;width:15px;height:15px;border:1px solid #fff;flex:none;margin:1px 0 0;
+    cursor:pointer;position:relative}
+  .chk input:checked{background:#fff}
+  .chk input:checked::after{content:"";position:absolute;inset:3px;background:#000}
+  .gacts{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+  .gacts .btn{flex:1;justify-content:center;min-width:180px}
+  .gnote{font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--faint);margin-top:14px}
+
+  .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,22px);z-index:300;
+    background:#fff;color:#000;font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;
+    text-transform:uppercase;font-weight:700;padding:12px 18px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+
+  @media (max-width:660px){
+    .bar{padding:11px 15px;gap:9px}
+    .mark em{display:none}
+    .status{display:none}
+    main{padding:0 15px 70px}
+    .hero{padding:40px 0 26px}
+    .kv{grid-template-columns:1fr}
+    .cp{opacity:1}
+    .gate-in{padding:22px}
+    .gate-in h2{font-size:24px}
+  }
+</style>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="scan" aria-hidden="true"></div>
+
+<div class="gate" id="gate" hidden>
+  <div class="gate-in" role="dialog" aria-modal="true" aria-labelledby="gt">
+    <div class="k">Kai-Searcher · accès</div>
+    <h2 id="gt">Termes d'usage</h2>
+    <p>Quatre règles, non négociables. Tu les acceptes pour entrer.</p>
+    <ul class="rules">
+      <li><span class="n">01</span><span>L'outil est <b>à nous</b> : usage interne uniquement, pas de revente, pas de republication.</span></li>
+      <li><span class="n">02</span><span>Les données sont <b>vérifiées par nos admins</b> : tout peut être contrôlé, corrigé ou retiré.</span></li>
+      <li><span class="n">03</span><span>Une recherche par personne. Pas de scraping massif, pas de boucle.</span></li>
+      <li><span class="n">04</span><span>Résultats indicatifs : <b>croise toujours</b> avant de conclure.</span></li>
+    </ul>
+    <label class="chk">
+      <input type="checkbox" id="gck" />
+      <span>J'ai lu et j'accepte : usage interne réservé, en sachant que des admins vérifient.</span>
+    </label>
+    <div class="gacts">
+      <button class="btn" id="gok" disabled>Accepter et entrer</button>
+      <button class="btn ghost" id="gclose" hidden>Fermer</button>
+    </div>
+    <div class="gnote">Acceptation enregistrée sur cet appareil</div>
+  </div>
+</div>
+
+<header>
+  <div class="bar">
+    <a class="mark" href="#" onclick="return false">
+      <span class="glyph">K</span>
+      <span><b>Kai-Searcher</b><em>intel engine</em></span>
+    </a>
+    <div class="spacer"></div>
+    <span class="status"><span class="dot" id="dot"></span><span id="st">non testé</span></span>
+    <button class="lnk" id="pol">Termes</button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="kicker">Recherche multi-champs · interne</div>
+    <h1>Onze champs.<i>Une identité.</i></h1>
+    <p class="lede">Renseigne ce que tu possèdes — un seul champ suffit. La requête part vers l'API et revient en fiches structurées, copiables ligne par ligne.</p>
+  </section>
+
+  <div class="head"><h2>Requête</h2><span class="n" id="cnt">0/11</span></div>
+
+  <form id="form" autocomplete="off">
+    <div class="fields" id="fields"></div>
+    <div class="acts">
+      <button class="btn" type="submit" id="go">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m16.4 16.4 4.2 4.2"/></svg>
+        Lancer
+      </button>
+      <button class="btn ghost" type="button" id="reset">Vider</button>
+      <button class="btn ghost" type="button" id="probe">Tester la liaison</button>
+    </div>
+
+    <details class="cfg">
+      <summary>Réglages</summary>
+      <div class="cfg-body">
+        <div class="cell"><span class="idx">A</span><label for="ep">Endpoint prioritaire</label>
+          <input id="ep" value="/search" placeholder="/search" /></div>
+        <div class="cell"><span class="idx">B</span><label for="base">Base upstream</label>
+          <input id="base" value="https://api.catsint.ink" /></div>
+      </div>
+      <p class="note">La clé API reste côté serveur (variable d'environnement <code>KAI_API_KEY</code> sur Vercel). Le proxy teste les endpoints connus en GET puis POST jusqu'à une réponse exploitable.</p>
+    </details>
+  </form>
+
+  <div class="rhead">
+    <h2>Résultats</h2><span class="m" id="meta">—</span>
+    <span class="t">
+      <button class="lnk" id="cpj" hidden>Copier JSON</button>
+      <button class="lnk" id="dlj" hidden>Exporter</button>
+    </span>
+  </div>
+
+  <div id="out">
+    <div class="state"><b>Aucune requête</b>Remplis un champ, puis lance la recherche.</div>
+  </div>
+
+  <div class="log" id="log" hidden></div>
+</main>
+
+<footer>
+  <div class="foot"><span>Kai-Searcher</span><span id="yr"></span></div>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var DIRECT_KEY = "ck_052793599e324743f24d0c02";
+  var FIELDS = [
+    {k:"nom",l:"Nom",p:"Dupont"},
+    {k:"prenom",l:"Prénom",p:"Marc"},
+    {k:"email",l:"Email",p:"marc@mail.com",t:"email"},
+    {k:"phone",l:"Téléphone",p:"+33 6 12 34 56 78",t:"tel"},
+    {k:"annee_naissance",l:"Année de naissance",p:"2004"},
+    {k:"ville",l:"Ville",p:"Lyon"},
+    {k:"date_naissance",l:"Date de naissance",p:"12/03/2004"},
+    {k:"departement",l:"Département",p:"Rhône"},
+    {k:"code_postal",l:"Code postal",p:"69003"},
+    {k:"fivem",l:"FiveM",p:"fivem:xxxxx"},
+    {k:"discord_id",l:"Discord ID",p:"123456789012345678"}
+  ];
+  var LABELS = {
+    nom:"Nom",prenom:"Prénom",email:"Email",mail:"Email",phone:"Téléphone",telephone:"Téléphone",
+    tel:"Téléphone",annee_naissance:"Année de naissance",birth_year:"Année de naissance",ville:"Ville",
+    city:"Ville",date_naissance:"Date de naissance",birth_date:"Date de naissance",departement:"Département",
+    department:"Département",code_postal:"Code postal",zip:"Code postal",fivem:"FiveM",discord_id:"Discord ID",
+    discord:"Discord",adresse:"Adresse",address:"Adresse",pays:"Pays",country:"Pays",source:"Source",
+    note:"Note",notes:"Notes",name:"Nom",pseudo:"Pseudo",username:"Pseudo"
+  };
+  var SKIP = ["_id","__v","id"];
+  var state = { data:null, busy:false, ep:"/search" };
+
+  var $ = function(s){ return document.querySelector(s); };
+  var out = $("#out"), logEl = $("#log"), fieldsEl = $("#fields");
+
+  function esc(v){
+    return String(v).replace(/[&<>"']/g,function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function toast(m){
+    var t=$("#toast"); t.textContent=m; t.classList.add("show");
+    clearTimeout(t._x); t._x=setTimeout(function(){ t.classList.remove("show"); },2100);
+  }
+  function log(h,cls){
+    logEl.hidden=false;
+    var d=document.createElement("div");
+    if(cls) d.className=cls;
+    d.innerHTML=h; logEl.appendChild(d); logEl.scrollTop=logEl.scrollHeight;
+  }
+  function setState(txt,mode){
+    $("#st").textContent=txt;
+    $("#dot").className="dot"+(mode?" "+mode:"");
+  }
+
+  /* ---------- champs ---------- */
+  FIELDS.forEach(function(f,i){
+    var d=document.createElement("div");
+    d.className="cell";
+    var id="f_"+f.k;
+    d.innerHTML='<span class="idx">'+String(i+1).padStart(2,"0")+'</span>'+
+      '<label for="'+id+'">'+esc(f.l)+'</label>'+
+      '<input id="'+id+'" data-k="'+f.k+'" type="'+(f.t||"text")+'" placeholder="'+esc(f.p)+'" spellcheck="false" />';
+    fieldsEl.appendChild(d);
+  });
+  fieldsEl.addEventListener("input",function(e){
+    var c=e.target.closest(".cell"); if(!c) return;
+    c.classList.toggle("filled", !!e.target.value.trim());
+    var n=Object.keys(vals()).length;
+    $("#cnt").textContent=n+"/11";
+  });
+
+  function vals(){
+    var o={};
+    FIELDS.forEach(function(f){
+      var el=document.getElementById("f_"+f.k);
+      var v=(el&&el.value||"").trim();
+      if(v) o[f.k]=v;
+    });
+    return o;
+  }
+
+  /* ---------- gate ---------- */
+  var G="kai.policy.v2";
+  function openGate(closable){
+    $("#gate").hidden=false; $("#gclose").hidden=!closable;
+    $("#gck").checked=false; $("#gok").disabled=true;
+  }
+  if(localStorage.getItem(G)==="1") $("#gate").hidden=true; else openGate(false);
+  $("#gck").addEventListener("change",function(){ $("#gok").disabled=!this.checked; });
+  $("#gok").addEventListener("click",function(){
+    if(!$("#gck").checked) return;
+    localStorage.setItem(G,"1"); $("#gate").hidden=true; toast("Accepté");
+  });
+  $("#gclose").addEventListener("click",function(){ $("#gate").hidden=true; });
+  $("#pol").addEventListener("click",function(){ openGate(true); });
+
+  /* ---------- appels ---------- */
+  function qs(){
+    var v=vals(), p=new URLSearchParams();
+    Object.keys(v).forEach(function(k){ p.append(k,v[k]); });
+    return p.toString();
+  }
+  function withTimeout(url,opt,ms){
+    var c=new AbortController(), t=setTimeout(function(){c.abort();},ms);
+    opt=opt||{}; opt.signal=c.signal;
+    return fetch(url,opt).then(function(r){clearTimeout(t);return r;},
+      function(e){clearTimeout(t);throw e;});
+  }
+
+  // 1) proxy same-origin
+  function viaProxy(query){
+    var ep=$("#ep").value.trim()||"/search";
+    return withTimeout("/api/search?_ep="+encodeURIComponent(ep)+"&"+query,
+      {headers:{Accept:"application/json"}},25000)
+      .then(function(r){
+        var ct=r.headers.get("content-type")||"";
+        if(ct.indexOf("application/json")===-1) throw new Error("PROXY_ABSENT");
+        return r.json();
+      });
+  }
+  // 2) secours direct (si ouvert hors Vercel)
+  function viaDirect(query){
+    var base=($("#base").value.trim()||"https://api.catsint.ink").replace(/\/+$/,"");
+    var ep=$("#ep").value.trim()||"/search";
+    return withTimeout(base+ep+"?"+query,
+      {headers:{"x-api-key":DIRECT_KEY,Accept:"application/json"}},15000)
+      .then(function(r){ return r.text().then(function(t){
+        var d; try{ d=JSON.parse(t); }catch(e){ d={raw:t.slice(0,3000)}; }
+        return { ok:r.ok, status:r.status, endpoint:ep, data:d, direct:true };
+      });});
+  }
+
+  function run(){
+    if(state.busy) return;
+    var q=qs();
+    if(!q){ toast("Un champ minimum"); return; }
+
+    state.busy=true; $("#go").disabled=true;
+    out.innerHTML='<div class="list"><div class="sk"></div><div class="sk"></div></div>';
+    $("#cpj").hidden=true; $("#dlj").hidden=true;
+    $("#meta").textContent="interrogation…";
+    logEl.innerHTML=""; logEl.hidden=false;
+    log("<b>requête</b> "+esc(q));
+
+    var t0=Date.now();
+    viaProxy(q).then(function(res){
+      log("  proxy → HTTP "+(res.status||"?"), res.ok?"ok":"ko");
+      return res;
+    }).catch(function(err){
+      if(err.message!=="PROXY_ABSENT") throw err;
+      log("  proxy absent, appel direct", "ko");
+      return viaDirect(q);
+    }).then(function(res){
+      state.busy=false; $("#go").disabled=false;
+      if(!res.ok){
+        setState("échec","off");
+        fail(res.error||("HTTP "+res.status), res.tried);
+        return;
+      }
+      if(res.endpoint){ state.ep=res.endpoint; $("#ep").value=res.endpoint; }
+      state.data=res.data;
+      render(res.data, Date.now()-t0, res.endpoint);
+      setState("liaison ok","on");
+    }).catch(function(err){
+      state.busy=false; $("#go").disabled=false;
+      setState("erreur","off");
+      fail(err.name==="AbortError"?"délai dépassé":err.message);
+    });
+  }
+
+  /* ---------- rendu ---------- */
+  function arr(d){
+    if(Array.isArray(d)) return d;
+    if(!d||typeof d!=="object") return [];
+    var ks=["results","data","hits","items","records","rows","matches","persons","users"];
+    for(var i=0;i<ks.length;i++) if(Array.isArray(d[ks[i]])) return d[ks[i]];
+    for(var k in d) if(Array.isArray(d[k])&&d[k].length&&typeof d[k][0]==="object") return d[k];
+    if(Object.keys(d).length&&!d.error) return [d];
+    return [];
+  }
+  function title(r){
+    var p=[];
+    ["prenom","firstname","nom","lastname","name","pseudo","username"].forEach(function(k){
+      if(r&&r[k]&&p.indexOf(r[k])===-1) p.push(r[k]);
+    });
+    return p.length?p.slice(0,2).join(" "):"Fiche";
+  }
+  function sub(r){
+    var p=[];
+    ["ville","city","departement","code_postal"].forEach(function(k){ if(r&&r[k]) p.push(r[k]); });
+    return p.join(" · ");
+  }
+  function link(k,v){
+    var s=esc(v);
+    if(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return '<a href="mailto:'+esc(v)+'">'+s+'</a>';
+    if(/discord/i.test(k)&&/^\d{15,21}$/.test(v)) return '<a href="https://discord.com/users/'+esc(v)+'" target="_blank" rel="noopener">'+s+'</a>';
+    if(/^https?:\/\//.test(v)) return '<a href="'+esc(v)+'" target="_blank" rel="noopener">'+s+'</a>';
+    if(/^(phone|telephone|tel)$/i.test(k)) return '<a href="tel:'+esc(v.replace(/\s/g,""))+'">'+s+'</a>';
+    return s;
+  }
+
+  function render(data,ms,ep){
+    var list=arr(data);
+    if(!list.length){
+      out.innerHTML='<div class="state"><b>Zéro fiche</b>Réponse reçue sur <code>'+esc(ep||"?")+'</code>, mais rien d\'exploitable.</div>';
+      $("#meta").textContent="0 résultat · "+ms+" ms"; return;
+    }
+    $("#meta").textContent=list.length+(list.length>1?" fiches":" fiche")+" · "+ms+" ms · "+(ep||"");
+    $("#cpj").hidden=false; $("#dlj").hidden=false;
+
+    var h='<div class="list">';
+    list.forEach(function(r,i){
+      var t=title(r), s=sub(r);
+      h+='<article class="rec"><div class="rec-top"><span class="num">№ '+String(i+1).padStart(2,"0")+'</span>'+
+         '<div><h3>'+esc(t)+'</h3>'+(s?'<p class="s">'+esc(s)+'</p>':'')+'</div></div><dl class="kv">';
+      Object.keys(r).forEach(function(k){
+        if(SKIP.indexOf(k)!==-1) return;
+        var v=r[k];
+        if(v===null||v===undefined||v==="") return;
+        if(typeof v==="object"&&!Array.isArray(v)&&!Object.keys(v).length) return;
+        var shown=Array.isArray(v)?v.map(function(x){return typeof x==="object"?JSON.stringify(x):String(x);}).join(", "):
+                  (typeof v==="object"?JSON.stringify(v):String(v));
+        h+='<div><dt>'+esc(LABELS[k]||k.replace(/_/g," "))+'</dt><dd>'+link(k,shown)+
+           '<button class="cp" data-c="'+esc(shown)+'" title="Copier"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11"/><path d="M5 15V5h10"/></svg></button></dd></div>';
+      });
+      h+='</dl><details><summary>JSON</summary><pre>'+esc(JSON.stringify(r,null,2))+'</pre></details></article>';
+    });
+    out.innerHTML=h+'</div>';
+  }
+
+  function fail(msg,tried){
+    var t="";
+    if(tried&&tried.length) t='<div class="log" style="margin-top:14px">'+
+      tried.map(function(x){ return "  "+esc(x.m)+" "+esc(x.ep)+" → "+esc(x.s?("HTTP "+x.s):("échec "+x.e)); }).join("<br>")+"</div>";
+    out.innerHTML='<div class="state"><b>Échec de la liaison</b>'+esc(msg)+
+      '<br>Vérifie la variable <code>KAI_API_KEY</code> et le déploiement de la fonction <code>/api/search</code>.</div>'+t;
+    $("#meta").textContent="erreur";
+  }
+
+  /* ---------- actions ---------- */
+  $("#form").addEventListener("submit",function(e){ e.preventDefault(); run(); });
+
+  $("#reset").addEventListener("click",function(){
+    FIELDS.forEach(function(f){ document.getElementById("f_"+f.k).value=""; });
+    document.querySelectorAll(".cell").forEach(function(c){ c.classList.remove("filled"); });
+    $("#cnt").textContent="0/11"; state.data=null;
+    out.innerHTML='<div class="state"><b>Aucune requête</b>Remplis un champ, puis lance la recherche.</div>';
+    $("#meta").textContent="—"; $("#cpj").hidden=true; $("#dlj").hidden=true;
+  });
+
+  $("#probe").addEventListener("click",function(){
+    logEl.innerHTML=""; logEl.hidden=false;
+    log("<b>test</b> de la liaison…");
+    withTimeout("/api/search?probe=1",{headers:{Accept:"application/json"}},15000)
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        log("  → "+(j.ok?"HTTP "+j.status:"échec "+(j.status||"")+" "+esc(j.error||"")), j.ok?"ok":"ko");
+        if(j.body) log("  "+esc(j.body));
+        setState(j.ok?"liaison ok":"clé à vérifier", j.ok?"on":"off");
+        toast(j.ok?"Liaison établie":"Échec de la liaison");
+      })
+      .catch(function(e){ log("  → "+esc(e.message),"ko"); setState("proxy absent","off"); toast("Proxy injoignable"); });
+  });
+
+  out.addEventListener("click",function(e){
+    var b=e.target.closest(".cp"); if(!b) return;
+    navigator.clipboard.writeText(b.dataset.c).then(function(){toast("Copié");},function(){toast("Copie impossible");});
+  });
+  $("#cpj").addEventListener("click",function(){
+    if(!state.data) return;
+    navigator.clipboard.writeText(JSON.stringify(state.data,null,2))
+      .then(function(){toast("JSON copié");},function(){toast("Copie impossible");});
+  });
+  $("#dlj").addEventListener("click",function(){
+    if(!state.data) return;
+    var b=new Blob([JSON.stringify(state.data,null,2)],{type:"application/json"});
+    var a=document.createElement("a");
+    a.href=URL.createObjectURL(b); a.download="kai-searcher-"+Date.now()+".json"; a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  document.addEventListener("keydown",function(e){
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){ e.preventDefault(); document.getElementById("f_nom").focus(); }
+  });
+
+  $("#yr").textContent=new Date().getFullYear();
+})();
+</script>
+</body>
+</html>
